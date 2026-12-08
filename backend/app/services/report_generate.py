@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from app.services.base import BaseModuleService
 from app.services.domain import on_report_published
+from app.services.handover import handover_service
 
 
 class ReportGenerateService(BaseModuleService):
@@ -19,3 +20,11 @@ class ReportGenerateService(BaseModuleService):
     def _post_action(self, entry, action):
         if action == "审核发布":
             on_report_published(entry)
+            # 把本次确认的发布主体写入只增台账：即使后续管养权移交，
+            # 历史报告已经确认的发布者仍然保持可查。
+            handover_service.record_publisher(
+                entry,
+                unit=entry.get("_action_actor"),
+                publisher_name=entry.get("编制人"),
+                source="review_action",
+            )

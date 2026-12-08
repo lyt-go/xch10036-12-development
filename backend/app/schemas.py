@@ -29,3 +29,8 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 管养权移交场景下的办理单位（单位编号或名称）与幂等键，
+    # 通用动作未携带时保持原有行为。
+    unit: str | None = None
+    actor: str | None = None
+    idempotency_key: str | None = None

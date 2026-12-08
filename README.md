@@ -77,3 +77,49 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 管养权移交与在途发布授权
+
+评估报告在发布可能横跨管养权移交（原单位已受理未返回、接收单位完成交接）。
+该能力由独立子系统承载，领域逻辑在 `backend/app/services/handover.py`
+（`HandoverService` / 单例 `handover_service`，`app/services/transfer.py` 提供
+`TransferService` 别名），路由在 `backend/app/routers/handover.py`
+（`/api/handover`，并自动暴露 `/api/transfer` 别名），前端页面为
+`frontend/src/views/HandoverView.vue`（导航「管养权移交」，路由 `/handover`）。
+
+核心规则：
+
+- **移交记录按桥梁定范围**：登记 `A → B` 时必须指定一座或多座桥梁，授权调整
+  只作用于这些桥梁；其他桥梁的归档待办与资格链不变。
+- **两类资格分别查证**：`publish`（发布资格）与 `archive`（归档资格）各有独立
+  凭据行与 `GET /api/handover/verify?unit=&bridge=`（可带 `capability`）结论；
+  移交后接收方两项凭据置「有效」，移交方置「已失效」。
+- **发布者台账只增不改**：报告 `审核发布` 时把确认发布主体写入
+  `ho_report_publishers`；种子中已发布的 REPO-001 启动时补登历史发布者
+  （广东省管养局 / 张丰龙，来源 `seed_history`），移交后仍可通过
+  `GET /api/handover/reports/{id}/authority` 与 `/publishers` 查回。
+- **归档待办可查到当前办结单位**：报告状态为「已发布」即进入归档待办，
+  `GET /api/handover/archive-todos` 每条附带 `current_archive_unit`、
+  `closable_by`、`pending_confirmations` 与冲突数；
+  `POST /api/handover/reports/{id}/archive` 校验调用单位的归档资格，
+  非当前有权单位会被拒绝并提示当前可办结单位。
+- **在途冲突登记**：登记移交时若指定桥梁上存在「已受理」的发布申请，
+  自动生成 `ho_conflicts` 冲突记录（同一份报告上原单位在途办理与接收方交接），
+  报告授权视图给出「还需要谁确认」，原审核返回或人工可解决冲突。
+- **发布申请幂等、回执唯一**：`POST /api/handover/publish-requests` 携带
+  `idempotency_key`（或按报告+单位归并在途申请）；首次受理固化
+  办理去向 `route_to` 并签发唯一 `receipt_no`。断线后用同一键重试或调用
+  `POST /api/handover/publish-requests/{id}/retry`，只返回原申请、原去向、
+  原回执并累加重试次数，绝不新建申请或第二份回执；
+  `POST .../{id}/return` 登记原审核结果返回（必要时把报告推进到「已发布」）。
+
+完整场景验收见 `backend/tests/test_handover_transfer.py`
+（A 发出发布后断线 → 登记移交 B → B 查归档待办与待确认项 → A 重试查回原
+去向/回执 → 其他桥梁待办不受影响 → 审核返回后 B 办结归档），运行：
+
+```bash
+cd backend
+.venv/bin/python -m pytest tests/test_handover_transfer.py -q
+```
+
+无 `httpx` 时其中的 HTTP 用例自动跳过，服务层场景全部直接运行。
